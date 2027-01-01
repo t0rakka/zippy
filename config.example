@@ -1,0 +1,8 @@
+[storage]
+root = /mnt/zippy
+
+[backup example.org]
+host = example.org
+port = 22
+user = backupuser
+remote = public_html

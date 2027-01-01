@@ -1,5 +1,7 @@
 """Integration checks with disposable client and share directories."""
 import hashlib
+import io
+import re
 import json
 import os
 from pathlib import Path
@@ -8,6 +10,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+import data
 
 
 class StorageTests(unittest.TestCase):
@@ -28,7 +33,7 @@ class StorageTests(unittest.TestCase):
         self.cli("config", self.store)
         self.cli("init")
         self.cli("pull")
-        self.cli("add", "games/sample/data/*")
+        self.cli("add", "games/sample/data/")
         self.cli("push")
 
     def cli(self, *args, fail=False):
@@ -39,6 +44,161 @@ class StorageTests(unittest.TestCase):
                                 capture_output=True, text=True, cwd=self.client, stdin=subprocess.DEVNULL)
         self.assertEqual(result.returncode == 0, not fail, result.stdout + result.stderr)
         return result.stdout.splitlines()
+
+    def test_registration_and_cached_removal(self):
+        folder = self.client / "art/textures"
+        folder.mkdir(parents=True)
+        asset = folder / "sky"
+        asset.write_bytes(b"blue")
+        self.cli("add", asset, fail=True)
+        self.cli("add", folder)
+        self.cli("unstage", folder)
+        self.assertEqual(self.cli("status"), ["1 tracked, 0 staged, 0 unstaged"])
+        self.cli("add", folder)
+        self.cli("push", "--game", "sample")
+        self.assertFalse((self.store / "art/textures").exists())
+        self.cli("push")
+        original = self.client
+        self.client = original.parent / "fresh"
+        self.client.mkdir()
+        self.cli("config", self.store)
+        self.cli("pull")
+        self.assertEqual((self.client / "art/textures/sky").read_bytes(), b"blue")
+        self.cli("verify")
+        self.client = original
+        asset.write_bytes(b"green")
+        self.cli("rm", folder, fail=True)
+        self.cli("rm", "--cached", folder)
+        self.cli("unstage", asset, fail=True)
+        self.cli("unstage", folder)
+        self.cli("rm", "--cached", folder)
+        self.cli("push")
+        self.assertEqual(asset.read_bytes(), b"green")
+        self.assertFalse((self.store / "art/textures/sky").exists())
+        self.assertEqual(self.cli("status"), ["1 tracked, 0 staged, 0 unstaged"])
+        self.cli("pull", "--previous", asset, fail=True)
+        self.cli("pull", "--previous", "--force", asset)
+        self.assertEqual(asset.read_bytes(), b"blue")
+
+    def test_last_file_and_empty_registration(self):
+        folder = self.client / "music"
+        folder.mkdir()
+        self.cli("add", folder)
+        self.cli("push")
+        folder.rmdir()
+        self.cli("pull")
+        self.assertTrue(folder.is_dir())
+        self.cli("rm", "--cached", self.name)
+        self.cli("push")
+        self.assertTrue(self.file.exists())
+        self.assertIn("untracked", " ".join(self.cli("status")))
+        self.cli("add", self.file)
+        self.cli("push")
+        self.cli("rm", self.file)
+        self.cli("push")
+        self.file.write_bytes(b"new")
+        self.assertIn("untracked", " ".join(self.cli("status")))
+        self.cli("rm", "games/sample/data")
+        self.cli("push")
+        self.assertTrue(self.file.exists())
+        self.assertEqual(self.cli("status"), ["0 tracked, 0 staged, 0 unstaged"])
+
+    def test_concurrent_folder_deletion(self):
+        first = self.client
+        self.cli("rm", "games/sample/data")
+        self.client = first.parent / "second"
+        self.client.mkdir()
+        self.cli("config", self.store)
+        self.cli("pull")
+        new = self.client / "games/sample/data/new"
+        new.write_bytes(b"new")
+        self.cli("add", new)
+        self.cli("push")
+        self.client = first
+        self.cli("push", fail=True)
+        self.assertTrue(self.remote.exists())
+        self.cli("unstage", "games/sample/data")
+        self.cli("pull")
+        self.cli("rm", "games/sample/data")
+        self.cli("push")
+        self.client = new.parents[3]
+        new.write_bytes(b"modified")
+        self.cli("add", new)
+        self.cli("push", fail=True)
+
+    def test_upgrade_v1(self):
+        origin = self.store / ".zippy/index.json"
+        client = self.client / ".zippy/index.json"
+        old = json.loads(origin.read_bytes())
+        old.pop("roots")
+        old["format"] = 1
+        origin.write_text(json.dumps(old))
+        state = json.loads(client.read_bytes())
+        for key in ("roots", "staged_roots", "cached"):
+            state.pop(key)
+        client.write_text(json.dumps(state))
+        self.cli("init")
+        self.cli("pull")
+        self.cli("verify")
+        self.assertEqual(json.loads(origin.read_bytes()), dict(old, format=2, roots=["games/sample/data"]))
+        self.assertEqual(json.loads(client.read_bytes())["roots"], ["games/sample/data"])
+
+    def test_reserved_and_overlapping_folders(self):
+        for name in (".git", ".zippy", "games/sample", "games/sample/DATA", "foo/.git"):
+            (self.client / name).mkdir(parents=True, exist_ok=True)
+            self.cli("add", name, fail=True)
+        self.cli("add", ".", fail=True)
+
+    def test_status_groups_and_alignment(self):
+        self.assertEqual(self.cli("status"), ["1 tracked, 0 staged, 0 unstaged"])
+        folder = self.file.parent
+        for name in ("update", "missing"):
+            (folder / name).write_bytes(b"first")
+        self.cli("add", folder)
+        self.cli("push")
+        (folder / "missing").unlink()
+        (folder / "update").write_bytes(b"edited")
+        (folder / "add").write_bytes(b"new")
+        self.cli("add", folder / "update", folder / "add")
+        self.cli("rm", self.file)
+        self.file.unlink()
+        (folder / "add").write_bytes(b"edited after staging")
+        (folder / "another").write_bytes(b"untracked")
+        self.assertEqual(self.cli("status", "--game", "sample"), [
+            "Staged",
+            "  remove     games/sample/data/room A/sprite.dat",
+            "  update     games/sample/data/room A/update",
+            "  add        games/sample/data/room A/add",
+            "",
+            "Unstaged",
+            "  missing    games/sample/data/room A/missing",
+            "  modified   games/sample/data/room A/add",
+            "  untracked  games/sample/data/room A/another",
+            "",
+            "3 tracked, 3 staged, 3 unstaged",
+        ])
+
+    def test_status_colors(self):
+        state = {**data.empty_state(), "files": {"a": "old", "b": "old", "d": "old"},
+                 "staged": {"a": None, "b": "new", "c": "new"}}
+        local = {"b": "new", "c": "edited", "e": "new"}
+
+        def render(tty=True, no_color=""):
+            output = io.StringIO()
+            output.isatty = lambda: tty
+            with patch("sys.stdout", output), patch("data.scan", return_value=local), \
+                    patch.dict(os.environ, TERM="xterm", NO_COLOR=no_color):
+                data.status(state, None)
+            return output.getvalue()
+
+        colored = render()
+        for code, labels in [(92, ("add", "untracked")), (91, ("remove", "missing")),
+                             (94, ("update", "modified"))]:
+            for label in labels:
+                self.assertIn(f"\033[{code}m{label}\033[0m", colored)
+        plain = re.sub(r"\033\[\d+m", "", colored)
+        self.assertEqual(render(tty=False), plain)
+        self.assertEqual(render(no_color="1"), plain)
 
     def test_verify_labels(self):
         self.assertEqual(self.cli("verify"), ["Origin: 1 file verified", "Local: 1 file verified"])

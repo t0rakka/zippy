@@ -15,15 +15,14 @@ import tempfile
 import time
 
 from data import (check_names, checksum, digest, load, remember,
-                  regular, require, save_index, target, writer)
+                  regular, require, save_index, supports_color, target, writer)
 
 
 class Progress:
     """One throttled terminal line per phase. Leave redirected output clean."""
     def __init__(self):
         self.stream = sys.stderr if sys.stderr.isatty() else None
-        self.color = (not os.getenv("NO_COLOR") and os.getenv("TERM") != "dumb"
-                      and (os.name != "nt" or bool(os.getenv("WT_SESSION") or os.getenv("TERM"))))
+        self.color = supports_color(sys.stderr)
         self.started = None
         self.samples = deque()
         self.use_mb = None

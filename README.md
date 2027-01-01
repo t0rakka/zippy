@@ -74,9 +74,29 @@ Run setup from the project root. Later commands look up the nearest
 `data/` are relative to the directory you run the command in.
 Keep `.zippy/` and managed files out of Git.
 
-A single project uses `data/`. A checkout containing a `games/` directory
-uses `games/<game>/data/` instead. Keep the same layout on every client.
-Existing Retro Games checkouts and origins need no migration.
+Zippy 0.3 registers directories explicitly. The checkout and origin each
+store the folder list in `.zippy/index.json`. A pull learns the list from
+the origin. No per-folder files or Git configuration are needed.
+
+Run `zippy add textures/` to register a folder and stage its current files.
+Later, `status` reports new files anywhere below it. Stage them individually
+or add the directory again. Missing files need explicit removal. Adding a
+subdirectory of an existing registration simply stages its contents.
+Use `zippy unstage textures/` to cancel pending changes for that tree.
+
+| Command | Effect on the next push |
+| --- | --- |
+| `zippy rm textures/sky.png` | Retire one file and keep the folder registered, even if empty. |
+| `zippy rm textures/` | Unregister the folder and retire its tracked files. |
+| `zippy rm --cached textures/` | Retire the same files on the origin and keep the working copies on this client. |
+
+Other clients receive removals on pull. Untracked files stay in place.
+A cached individual file inside a registered folder appears as untracked.
+
+Upgrade all clients before switching an existing origin to format 2.
+For an old format 1 origin run `zippy init` once to infer folders from
+indexed paths and history, then `zippy pull` on each checkout. Review
+empty or previously untracked directories and add them explicitly if needed.
 
 For a new project with files in `data/`, create a separate empty directory
 on the mounted share first. From the project root run the following.
@@ -332,10 +352,10 @@ zippy export games/commando/data/art/*.png ../artwork.hbs
 
 HBS packages use Zstandard level 1. Each contains the selected assets at
 their repository-relative paths and one root `index.zippy` manifest listing
-file sizes and SHA-256 checksums. No manifest goes into a game's data tree.
+registered folders, file sizes and SHA-256 checksums. No manifest goes into a game's data tree.
 
 On the receiving checkout, pull the latest origin data before importing.
-Use packages from a trusted source. Import extracts into scratch space and
+Use packages from a trusted source. Register any new folders before importing into a synchronized checkout. Import extracts into scratch space and
 checks the entire package before installing and staging changed files.
 
 ```sh

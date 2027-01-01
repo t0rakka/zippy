@@ -110,7 +110,19 @@ host = example.org
 port = 22
 user = backupuser
 remote = public_html
+workers = 4
+prefetch = 16
 ```
+
+Zippy scans directories in parallel, then reuses the same SFTP channels
+for downloads and the final scan. Each worker uses one channel on a
+shared SSH connection. Set `workers` from 1 to 8 (default 1). If the
+server refuses more channels, Zippy continues with the ones it opened.
+Set `prefetch` from 0 to 64 (default 0) to limit outstanding 32 KiB reads
+per file. Zero disables prefetch. Prefetch requires Paramiko 3.3 or later.
+The meter shows aggregate speed in yellow and transferred and total MiB
+in light green. The file counter tracks completed downloads. Set
+`NO_COLOR=1` for plain text.
 
 Mount the share and set `root` to an existing absolute directory.
 Before the first backup, configure SSH for each target.
@@ -139,9 +151,15 @@ from anywhere. The example stores live files under
 `/mnt/zippy/example.org/public_html/`, alongside `/mnt/zippy/retrogames-data/`.
 Use a dedicated destination and keep it free of manual edits.
 
-In a terminal, Zippy shows the scan count, then a download meter with
-the percentage of scheduled bytes transferred, file count, MiB and current
-filename. At 100% the download is complete. Wait for the remote recheck
+The initial scan counts files as they are discovered. Local checks, file
+comparisons and remote rechecks show percentage bars based on file count.
+In a terminal, the download meter shows
+the percentage complete, transferred and total MiB, speed, file count and
+current filename. The first reading uses MB/s at 1 MB/s or higher. To avoid
+flicker, the meter then switches to KB/s below 0.9 MB/s and back to MB/s
+above 1.1 MB/s. The live reading
+averages roughly three seconds and the final reading averages the entire
+download. At 100% the download is complete. Wait for the remote recheck
 and local updates to finish before disconnecting the share. Redirecting
 standard error disables the meter.
 
@@ -153,7 +171,10 @@ A dry run still downloads candidate files into temporary storage and may
 create the target and metadata directories. It leaves the mirror and
 catalog unchanged. Remote symlinks and nonportable names stop the run.
 
-Zippy checks the remote inventory again before applying changes. Each file
+An unchanged backup finishes after one scan and the local metadata check.
+Zippy rechecks the remote inventory before applying changes and during
+`--verify`. Missing local files are downloaded again. Only existing files
+being replaced or removed count toward the history step. Each file
 is replaced atomically. After an interruption check for a stale lock and
 rerun with `--verify`. Missing remote files are retired from the mirror.
 Previous manifests live in `.zippy/history/`. To recover a file, look up

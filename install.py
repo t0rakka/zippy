@@ -71,7 +71,7 @@ def main():
     python = env / ("Scripts/python.exe" if WINDOWS else "bin/python")
     if args.sftp:
         venv.create(env, with_pip=True)
-        subprocess.run([python, "-m", "pip", "install", "paramiko>=3"], check=True)
+        subprocess.run([python, "-m", "pip", "install", "paramiko>=3.3"], check=True)
     if not python.is_file():
         python = Path(sys.executable)
     archive = APP / "zippy.pyz"

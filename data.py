@@ -93,6 +93,7 @@ def regular(path):
         return
     require((stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)) and
             not getattr(info, "st_file_attributes", 0) & 0x400, f"Unsafe path: {path}")
+    return info
 
 
 def target(root, name):

@@ -6,3 +6,5 @@ host = example.org
 port = 22
 user = backupuser
 remote = public_html
+workers = 4
+prefetch = 16

@@ -16,6 +16,8 @@ import sys
 import tempfile
 import unicodedata
 
+VERSION = "0.2.1"
+
 
 def checkout():
     here = Path.cwd()
@@ -664,8 +666,9 @@ def configure(args):
 
 def arguments():
     parser = argparse.ArgumentParser(prog="zippy", description=__doc__)
+    parser.add_argument("--version", action="version", version=f"Zippy {VERSION}")
     parser.add_argument("--store", type=Path, help="Override the configured store")
-    commands = parser.add_subparsers(dest="action", required=True)
+    commands = parser.add_subparsers(title="commands", metavar="command", dest="action", required=True)
     commands.add_parser("list", help="List global backup targets")
     backup = commands.add_parser("backup", help="Download a configured SFTP site")
     backup.add_argument("name")
@@ -766,6 +769,11 @@ def run(args):
 
 
 def main():
+    if len(sys.argv) == 1:
+        print(f"Zippy {VERSION}")
+        print("Run 'zippy --help' to see available commands.")
+        return
+
     try:
         args = arguments()
         if args.action in ("list", "backup"):

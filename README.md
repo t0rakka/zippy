@@ -1,4 +1,8 @@
-# Zippy
+<p align="center">
+  <img src="zippylfs.jpg" width="224" height="224" alt="Zippy, a squirrel guarding a database">
+</p>
+
+# ZippyLFS - Large File Storage for Game Assets and Other Binary Files
 
 Keep large working files on a mounted share and source code in Git.
 Zippy synchronizes plain files with SHA-256 checksums, explicit staging

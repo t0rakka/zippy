@@ -139,6 +139,12 @@ from anywhere. The example stores live files under
 `/mnt/zippy/example.org/public_html/`, alongside `/mnt/zippy/retrogames-data/`.
 Use a dedicated destination and keep it free of manual edits.
 
+In a terminal, Zippy shows the scan count, then a download meter with
+the percentage of scheduled bytes transferred, file count, MiB and current
+filename. At 100% the download is complete. Wait for the remote recheck
+and local updates to finish before disconnecting the share. Redirecting
+standard error disables the meter.
+
 A normal pass compares remote size and modification time against the last
 inventory. Use `--verify` to read every file and catch same-size changes
 with unchanged timestamps or damage to the local copy. Transfers are

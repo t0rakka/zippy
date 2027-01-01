@@ -1,3 +1,6 @@
+import io
+import itertools
+from unittest.mock import patch
 import json
 import os
 from pathlib import Path
@@ -52,6 +55,26 @@ class Standalone(unittest.TestCase):
         self.assertFalse(dest.exists())
         self.assertEqual({p.read_bytes() for p in (self.meta / "objects").iterdir()}, {b"first", b"other"})
         self.assertEqual(json.loads((self.meta / "backup.json").read_bytes()), {})
+
+    def test_progress(self):
+        src = self.remote / "large.bin"
+        src.write_bytes(b"x" * 131072)
+        def run(tty=True, **kwargs):
+            output = io.StringIO()
+            output.isatty = lambda: tty
+            with patch("sys.stderr", output), patch("backup.time.monotonic", side_effect=itertools.count(1)):
+                mirror(LocalSFTP(), str(self.remote), self.dest, **kwargs)
+            return output.getvalue()
+
+        progress = run(dry=True)
+        self.assertIn(" 50%", progress)
+        self.assertIn("100%", progress)
+        self.assertIn("large.bin", progress)
+        self.assertEqual(run(tty=False), "")
+        self.assertNotIn("Download", run())
+        (self.remote / "empty").touch()
+        self.assertIn("100%", run())
+        self.assertIn(" 50%", run(verify=True))
 
     def test_interrupted_backup(self):
         src = self.remote / "index"

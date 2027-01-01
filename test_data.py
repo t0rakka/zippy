@@ -45,7 +45,7 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(result.returncode == 0, not fail, result.stdout + result.stderr)
         return result.stdout.splitlines()
 
-    def test_registration_and_cached_removal(self):
+    def test_registration_and_untrack(self):
         folder = self.client / "art/textures"
         folder.mkdir(parents=True)
         asset = folder / "sky"
@@ -68,10 +68,13 @@ class StorageTests(unittest.TestCase):
         self.client = original
         asset.write_bytes(b"green")
         self.cli("rm", folder, fail=True)
-        self.cli("rm", "--cached", folder)
+        self.cli("untrack", folder)
+        self.assertIn("untrack", " ".join(self.cli("status")))
+        self.assertIn("untrack art/textures/sky", self.cli("push", "--dry-run"))
+        self.assertTrue((self.store / "art/textures/sky").exists())
         self.cli("unstage", asset, fail=True)
         self.cli("unstage", folder)
-        self.cli("rm", "--cached", folder)
+        self.cli("untrack", folder)
         self.cli("push")
         self.assertEqual(asset.read_bytes(), b"green")
         self.assertFalse((self.store / "art/textures/sky").exists())
@@ -79,6 +82,15 @@ class StorageTests(unittest.TestCase):
         self.cli("pull", "--previous", asset, fail=True)
         self.cli("pull", "--previous", "--force", asset)
         self.assertEqual(asset.read_bytes(), b"blue")
+
+    def test_untrack_cancel_and_removed_flag(self):
+        self.cli("rm", "--cached", self.name, fail=True)
+        self.cli("untrack", self.name)
+        self.cli("unstage", self.name)
+        self.cli("push")
+        self.cli("verify")
+        self.assertEqual(self.file.read_bytes(), b"first")
+        self.assertEqual(self.remote.read_bytes(), b"first")
 
     def test_last_file_and_empty_registration(self):
         folder = self.client / "music"
@@ -88,7 +100,7 @@ class StorageTests(unittest.TestCase):
         folder.rmdir()
         self.cli("pull")
         self.assertTrue(folder.is_dir())
-        self.cli("rm", "--cached", self.name)
+        self.cli("untrack", self.name)
         self.cli("push")
         self.assertTrue(self.file.exists())
         self.assertIn("untracked", " ".join(self.cli("status")))

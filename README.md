@@ -88,10 +88,12 @@ Use `zippy unstage textures/` to cancel pending changes for that tree.
 | --- | --- |
 | `zippy rm textures/sky.png` | Retire one file and keep the folder registered, even if empty. |
 | `zippy rm textures/` | Unregister the folder and retire its tracked files. |
-| `zippy rm --cached textures/` | Retire the same files on the origin and keep the working copies on this client. |
+| `zippy untrack textures/` | Retire the same files on the origin and keep the working copies on this client. |
 
 Other clients receive removals on pull. Untracked files stay in place.
-A cached individual file inside a registered folder appears as untracked.
+Use `zippy untrack textures/sky.png` to keep just that file locally.
+After the push, it appears as untracked while its folder remains registered.
+Adding the whole folder again will stage it for upload.
 
 Upgrade all clients before switching an existing origin to format 2.
 For an old format 1 origin run `zippy init` once to infer folders from

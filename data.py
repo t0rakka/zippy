@@ -16,7 +16,7 @@ import sys
 import tempfile
 import unicodedata
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 
 
 def checkout():
@@ -451,7 +451,7 @@ def local_state():
     require(all(type(v) is bool and v != (r in state["roots"])
                 for r, v in state["staged_roots"].items()), "Invalid staged folders")
     require(all(n in state["staged"] and state["staged"][n] is None
-                for n in state["cached"]), "Invalid cached removals")
+                for n in state["cached"]), "Invalid untrack entries")
     return state
 
 
@@ -477,7 +477,8 @@ def matches(patterns, names):
     return sorted(selected)
 
 
-def stage(state, action, patterns, cached=False):
+def stage(state, action, patterns):
+    keep_local = action == "untrack"
     base, staged = state["files"], state["staged"]
     folders = state["staged_roots"]
     keep = set(state["cached"])
@@ -500,7 +501,7 @@ def stage(state, action, patterns, cached=False):
         else:
             known = set(staged) if action == "unstage" else set(base) | set(staged)
             if path in roots:
-                if action == "rm" and path in state["roots"]:
+                if action in ("rm", "untrack") and path in state["roots"]:
                     folders[path] = False
                 else:
                     folders.pop(path, None)
@@ -517,11 +518,11 @@ def stage(state, action, patterns, cached=False):
                 staged.pop(name)
                 continue
             value = checksum(target(ROOT, name))
-            if action == "rm":
-                require(cached or value is None or value == base.get(name) or name not in base,
+            if action in ("rm", "untrack"):
+                require(keep_local or value is None or value == base.get(name) or name not in base,
                         f"Local edits in {name}. Back them up before removal.")
                 value = None
-                if cached and name in base:
+                if keep_local and name in base:
                     keep.add(name)
             else:
                 require(value, f"Missing file: {name}")
@@ -544,18 +545,25 @@ def status(state, game):
     local = scan(ROOT, working_roots(state), game)
     base = subset(state["files"], game)
     staged = subset(state["staged"], game)
-    ready = {"remove": [], "update": [], "add": []}
+    keep = set(state["cached"])
+    ready = {"remove": [], "untrack": [], "update": [], "add": []}
     pending = {"missing": [], "modified": [], "untracked": []}
     folders = subset(state["staged_roots"], game)
     for name, add in sorted(folders.items()):
-        ready["add" if add else "remove"].append(name + "/")
+        kind = "add" if add else "remove"
+        if not add and any(n.startswith(name + "/") for n in keep):
+            kind = "untrack"
+        ready[kind].append(name + "/")
     for name in sorted(set(local) | set(base) | set(staged)):
         expected = base.get(name)
         if name in staged:
             value = staged[name]
-            kind = "remove" if value is None else "update" if name in base else "add"
+            if value is None:
+                kind = "untrack" if name in keep else "remove"
+            else:
+                kind = "update" if name in base else "add"
             ready[kind].append(name)
-            if value is None and (name not in local or name in state["cached"]):
+            if value is None and (name not in local or name in keep):
                 continue  # An already deleted file matches its staged removal.
             if value is not None:
                 expected = value
@@ -563,7 +571,7 @@ def status(state, game):
             kind = "missing" if name not in local else "untracked" if expected is None else "modified"
             pending[kind].append(name)
 
-    colors = {"add": 92, "untracked": 92, "remove": 91, "missing": 91,
+    colors = {"add": 92, "untracked": 92, "remove": 91, "untrack": 91, "missing": 91,
               "update": 94, "modified": 94}
     color = supports_color(sys.stdout)
     width = max(map(len, (*ready, *pending)))
@@ -603,7 +611,7 @@ def push(store, meta, catalog, state, args):
     changes = subset(state["staged"], args.game).copy()
     folders = subset(state["staged_roots"], args.game).copy()
     if not changes and not folders:
-        print("Nothing staged. Use zippy add or zippy rm.")
+        print("Nothing staged. Use zippy add, zippy rm or zippy untrack.")
         return
     require(state["origin"] == catalog["id"], "Pull from this origin before pushing")
     files = catalog["files"]
@@ -639,7 +647,8 @@ def push(store, meta, catalog, state, args):
                 f"Changed after staging: {name}. Review and stage again.")
         if old != value:
             planned[name] = value
-            print("remove" if value is None else "upload", name)
+            operation = "untrack" if name in state["cached"] else "remove"
+            print(operation if value is None else "upload", name)
     if args.dry_run:
         return
     # Keep replaced bytes before starting any visible changes. A journal allows
@@ -837,12 +846,11 @@ def arguments():
     commands.add_parser("init", help="Initialize or upgrade the origin")
     commands.add_parser("recover", help="Reconcile an interrupted push")
     for action, help_text in (("add", "Register folders and stage files for upload"),
-                              ("rm", "Stage file removal or unregister a folder"),
+                              ("rm", "Stage removal from the origin and local checkout"),
+                              ("untrack", "Stage removal from the origin and keep local files"),
                               ("unstage", "Cancel staged operations")):
         p = commands.add_parser(action, help=help_text)
         p.add_argument("paths", nargs="+")
-        if action == "rm":
-            p.add_argument("--cached", action="store_true", help="Keep local files after push")
     for action in ("optimize", "optimize-harder"):
         p = commands.add_parser(action, help="Keep one previous copy" if action == "optimize" else "Keep current files only")
         p.add_argument("--dry-run", action="store_true")
@@ -881,8 +889,8 @@ def arguments():
 def run(args):
     action = args.action
     state = local_state()
-    if action in ("add", "rm", "unstage"):
-        return stage(state, action, args.paths, getattr(args, "cached", False))
+    if action in ("add", "rm", "untrack", "unstage"):
+        return stage(state, action, args.paths)
     if action == "status":
         return status(state, args.game)
     if action == "export":
